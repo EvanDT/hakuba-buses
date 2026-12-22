@@ -116,7 +116,7 @@ function tripCard(t, date, minutes) {
   const also = (label, list) => (list?.length ? h('p', { class: 'walk' }, `${label} `, list.map(([s, m]) => (m === null ? name(s) : `${name(s)} ${fmt(m)}`)).join(', '), '.') : null);
   const legs = h('div', { class: 'legs' }, also('You can also board this bus earlier at', t.boards?.filter(([, m]) => m === null || m >= minutes)), also('It then goes on to', t.alights), t.legs.map((l) => (l.line ? legView(l) : h('p', { class: 'walk' }, `Walk about ${l.walk} min to ${name(l.to)}`))));
   return h('details', { class: 'trip', open: state.open.has(key), ontoggle: (e) => { e.target.open ? state.open.add(key) : state.open.delete(key); } },
-    h('summary', {}, times, where, via, t.breaksRule ? h('p', { class: 'note' }, 'The operators say free resort shuttles are not for transfers. You may be refused.') : null), legs);
+    h('summary', {}, times, where, via), legs);
 }
 
 function legView(l) {
@@ -227,7 +227,7 @@ function infoView() {
   return [h('header', { class: 'head' }, h('h1', {}, 'Info')), h('div', { class: 'plain' },
     h('section', { class: 'panel' }, h('label', { class: 'toggle' }, 'I have a Hakuba Valley all-mountain pass', h('input', { type: 'checkbox', checked: saved.pass, onchange: (e) => { saved.pass = e.target.checked; save(); } })), h('p', {}, 'Shows V1 and V2 as free. With a day-based lift pass, a bus-only day still uses up one day.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Unofficial timetable'), h('p', {}, 'Made from the official 2026-27 PDF. Times are scheduled, not live, and can change without notice. Check the official page before relying on a last bus.'), h('p', {}, link(data.source, 'Official shuttle page')), h('p', {}, link(data.pdf, 'Official timetable PDF'))),
-    h('section', { class: 'panel' }, h('h2', {}, 'Free resort shuttles'), h('p', {}, 'Lines H, T, I, E, F, G, L, N, R and O are meant for travel between a ski resort and where you are staying. The operators say transfers are not allowed. Trips that change onto one are marked.')),
+    h('section', { class: 'panel' }, h('h2', {}, 'Free resort shuttles'), h('p', {}, 'Lines H, T, I, E, F, G, L, N, R and O are meant for travel between a ski resort and where you are staying. The operators say transfers are not allowed.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Your privacy'), h('p', {}, 'Saved trips and your location stay on this phone. There is no tracking.'),
       h('button', { class: 'btn', type: 'button', onclick: () => { Object.assign(saved, { favs: [], recent: [], pass: false, from: null, to: null }); save(); position = null; render(); say('Saved trips cleared'); } }, 'Clear saved trips')),
     h('section', { class: 'panel' }, h('h2', {}, 'Credits'), h('p', {}, 'Timetable: Hakuba Valley. Walking times are estimates.'), data.stops.some((s) => s.at) ? h('p', {}, 'Stop locations: ', link('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors'), '.') : null))];
