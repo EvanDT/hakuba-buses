@@ -53,7 +53,13 @@ function rides(data, date, from) {
   return out;
 }
 
+const areaOf = (data, id) => data.areas?.find((a) => a.id === id);
+/** The stops an id stands for: every stop of an area, or just the stop itself. */
+export const members = (data, id) => areaOf(data, id)?.stops ?? [id];
+
 function near(data, stop) {
+  const area = areaOf(data, stop);
+  if (area) return new Map(area.stops.map((s) => [s, 0]));
   const m = new Map([[stop, 0]]);
   for (const [a, b, w] of data.walks) {
     if (a === stop) m.set(b, w);
@@ -102,7 +108,33 @@ function dayTrips(data, from, to, date) {
       push([a, ...(w ? [walkLeg(mid, b.from, w)] : []), b]);
     }
   }
-  return prune(trips);
+  if (!areaOf(data, from) && !areaOf(data, to)) return prune(trips);
+  // Areas: one result per bus. Direct buses are never pruned, because each may suit a different corner of the area.
+  const one = onePerBus(trips);
+  const kept = new Set(prune([...one]));
+  const out = one.filter((t) => !t.changes || kept.has(t));
+  for (const t of out) others(t, areaOf(data, from) && A, areaOf(data, to) && B);
+  return out;
+}
+
+/** The same bus often calls at several stops of an area: keep the latest boarding and earliest arrival. */
+function onePerBus(trips) {
+  const best = new Map();
+  const size = (t) => t.legs.reduce((n, l) => n + (l.calls?.length || 0), 0);
+  const order = (a, b) => (a.dep === null) - (b.dep === null) || (a.arr === null) - (b.arr === null) || b.start - a.start || a.end - b.end || a.walk - b.walk || size(a) - size(b);
+  for (const t of trips) {
+    const key = t.legs.filter((l) => l.line).map((l) => `${l.route.id}/${l.trip.no}`).join('+');
+    if (!best.has(key) || order(t, best.get(key)) < 0) best.set(key, t);
+  }
+  return [...best.values()];
+}
+
+/** Lists the other stops of the area where this bus can be boarded (before) or left (after). */
+function others(t, A, B) {
+  const bus = t.legs.filter((l) => l.line), a = bus[0], z = bus[bus.length - 1];
+  const pick = (calls, set, not, skip) => calls.filter((c, i) => set.has(c[0]) && c[2] !== not && c[0] !== skip && calls.findIndex((x) => x[0] === c[0] && x[2] !== not) === i).map((c) => [c[0], c[1]]);
+  if (A) t.boards = pick(a.trip.calls.slice(0, a.trip.calls.indexOf(a.calls[0])), A, 'a', a.from);
+  if (B) t.alights = pick(z.trip.calls.slice(z.trip.calls.indexOf(z.calls[z.calls.length - 1]) + 1), B, 'b', z.to);
 }
 
 /** Drop trips beaten by one that leaves no earlier, arrives no later and is no more trouble. */
@@ -121,6 +153,8 @@ function drop(trips) {
 
 export function plan(data, { from, to, date, minutes = 0, limit = 6 }) {
   if (!from || !to || from === to) return { trips: [], last: null, frequency: [], walk: null };
+  const ends = new Set(members(data, from));
+  if (members(data, to).some((s) => ends.has(s))) return { trips: [], last: null, frequency: [], walk: null, overlap: true };
   const all = drop(dayTrips(data, from, to, date));
   const trips = all.filter((t) => t.start >= minutes).sort((a, b) => a.end - b.end || a.changes - b.changes || b.start - a.start);
   const A = near(data, from), B = near(data, to);

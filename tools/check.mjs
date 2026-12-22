@@ -32,6 +32,12 @@ for (const l of d.lines) {
   }
 }
 for (const id of Object.keys(EXPECT)) if (!d.lines.some((l) => l.id === id)) errors.push(`missing line ${id}`);
+const inArea = new Set();
+for (const a of d.areas) for (const s of a.stops) {
+  if (!ids.has(s)) errors.push(`${a.id}: unknown stop ${s}`);
+  if (inArea.has(s)) errors.push(`${s}: in two areas`);
+  inArea.add(s);
+}
 for (const s of d.stops) if (!used.has(s.id)) errors.push(`unused stop ${s.id}`);
 for (const s of d.stops) if (s.at && !(s.at[0] > 36.45 && s.at[0] < 36.82 && s.at[1] > 137.74 && s.at[1] < 137.95)) errors.push(`${s.id}: location outside the valley`);
 console.log(`${d.lines.length} lines, ${d.stops.length} stops (${d.stops.filter((s) => s.at).length} with a location)`);

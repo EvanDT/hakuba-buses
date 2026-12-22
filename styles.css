@@ -48,6 +48,8 @@ h1,h2,h3,p{margin:0}
 .times em{margin-left:auto;font:650 15px var(--txt);color:var(--go);white-space:nowrap}
 .times em.soon{background:var(--sun);color:var(--sun-ink);border-radius:8px;padding:4px 9px}
 .times .txt{font:600 17px/1.25 var(--txt);color:var(--soft)}
+.where{font-size:15px;color:var(--soft)}
+.where b{color:var(--ink);font-weight:650}
 .via{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:var(--soft)}
 .badge{background:var(--c);color:#fff;font:700 14px/1 var(--num);padding:6px 9px;border-radius:7px;display:inline-block;min-width:36px;text-align:center}
 .via .sum{margin-left:auto;font-weight:600;color:var(--ink)}

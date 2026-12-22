@@ -243,12 +243,29 @@ WALKS = [["happo-nakiyama", "happo-gondola", 6], ["echoland-spicy", "echoland-ma
 for a, b, _ in WALKS:
     assert a in stops and b in stops, (a, b)
 
+# Areas that can be picked like a stop: any stop in the list will do.
+AREAS = [
+ ("happo", "Happo area", "八方エリア", "happo-bus-terminal mount happo-nakiyama happo-gondola happo-kokusai happo-no-3-parking happo-no-3-parking-b the-happo lion-cafe panorama-hotel"),
+ ("wadano", "Wadano area", "和田野エリア", "hakuba-tokyu-hotel hakuba-mominoki-hotel wadano-gateway hotel-ogiya double-black-hotel gakuto-villas spicy-rentals-wadano la-neige"),
+ ("echoland", "Echoland area", "エコーランドエリア", "echoland-spicy echoland-main-street la-vigne-hakuba-north-parking hotel-la-vigne-hakuba meteor hakuba-inn-bloom-parking alpine-chalets-hakuba snowlines-lodge"),
+ ("misorano", "Misorano area", "みそら野エリア", "misorano-rotary ryusei-kaen-misorano-entrance seven-eleven skala-inn courtyard-by-marriott hotel-oak-forest"),
+ ("tsugaike", "Tsugaike area", "栂池エリア", "tsugaike-gondola kanenonaruoka tsugaike-entrance-uchikawa-sports"),
+ ("iwatake", "Iwatake area", "岩岳エリア", "iwatake kirikubo-entrance shinden-kouminkan the-gakusui suisha-goya high-village-hakuba"),
+ ("goryu", "Goryu area", "五竜エリア", "goryu-escal-plaza goryu-iimori goryu-hon-dorinishi goryu-no-7-parking hakuba-goryu-bus-stop hakuba-forest-entrance pals-inn-raicho rantanrirun bosco cook hotel-st-malte mont-blanc-hakuba nonnel"),
+ ("cortina-norikura", "Cortina & Norikura area", "コルチナ・乗鞍エリア", "cortina satomi norikura"),
+ ("kashimayari", "Kashimayari area", "鹿島槍エリア", "kashimayari-nakatsuna-slope kashimayari-central-slope"),
+ ("omachi-onsenkyo", "Omachi Onsenkyo area", "大町温泉郷エリア", "omachi-onsenkyo-tateyama-prince omachi-onsenkyo-old-sake-museum omachi-onsenkyo-entrance-cafe-hinoki omachi-onsenkyo-entrance-kurobeji alpine-route-hotel-kanouya kurobe-view-hotel kurobe-kanko-hotel ryokusuitei-keisui yakushinoyu kai-alps-hotel"),
+]
+areas = [{"id": "area:" + i, "en": en, "ja": ja, "stops": m.split()} for i, en, ja, m in AREAS]
+for a in areas:
+    assert all(s in stops for s in a["stops"]), a
+
 used = sum(1 for l in lines for r in l["routes"] for t in r["trips"] for c in t["calls"] if c[1] is not None)
 grid = sum(c.count(":") for g in G.values() for _, r in g["rows"] for c in r)
 assert used == grid, ("times lost", used, grid)
 json.dump({"season": "2026-27", "checked": "2026-12-22",
            "source": "https://www.hakubavalley.com/en/access_en/shuttlebus_en/",
            "pdf": "https://www.hakubavalley.com/cms/wp-content/themes/hv_themes/common/pdf/shuttlebus-guide/26-27_timetable.pdf",
-           "stops": sorted(stops.values(), key=lambda s: s["en"].lower()), "walks": WALKS, "lines": lines},
+           "stops": sorted(stops.values(), key=lambda s: s["en"].lower()), "walks": WALKS, "areas": areas, "lines": lines},
           open(sys.argv[3], "w"), ensure_ascii=False, separators=(",", ":"))
 print(len(stops), "stops", len(lines), "lines", used, "times, all accounted for")

@@ -67,3 +67,39 @@ test('every pair of stops plans without error, quickly', () => {
   for (const a of data.stops) for (const b of data.stops.filter((_, i) => i % 7 === 0)) { plan(data, { from: a.id, to: b.id, date: '2027-01-10', minutes: 480 }); n++; }
   const per = (performance.now() - t0) / n; console.log(`${per.toFixed(1)} ms per plan`); assert.ok(per < 60);
 });
+
+// ---- Areas ----
+const DAY = '2027-01-10';
+test('area search names a real boarding and arrival stop, one result per bus', () => {
+  const r = find('area:happo', 'area:tsugaike', DAY, '0:00', 999), seen = new Set();
+  const areas = Object.fromEntries(data.areas.map((a) => [a.id, a.stops]));
+  assert.ok(r.trips.length > 10);
+  for (const t of r.trips) {
+    assert.ok(areas['area:happo'].includes(t.legs[0].from) && areas['area:tsugaike'].includes(t.legs.at(-1).to));
+    const key = t.legs.filter((l) => l.line).map((l) => `${l.route.id}/${l.trip.no}`).join('+');
+    assert.ok(!seen.has(key), key); seen.add(key);
+  }
+});
+test('every direct bus between member stops is in the area result', () => {
+  for (const [f, g] of [['happo', 'tsugaike'], ['wadano', 'tsugaike'], ['echoland', 'happo'], ['goryu', 'misorano'], ['tsugaike', 'wadano']]) {
+    const F = data.areas.find((a) => a.id === `area:${f}`), T = data.areas.find((a) => a.id === `area:${g}`);
+    const ids = (r) => r.trips.filter((t) => !t.changes).map((t) => t.legs.find((l) => l.line)).map((l) => `${l.route.id}/${l.trip.no}`);
+    const area = new Set(ids(find(F.id, T.id, DAY, '0:00', 999)));
+    for (const a of F.stops) for (const b of T.stops) for (const x of ids(find(a, b, DAY, '0:00', 999))) assert.ok(area.has(x), `${a} ${b} ${x}`);
+  }
+});
+test('T2 from the Happo area boards last at the terminal and lists the gondola', () => {
+  const t = find('area:happo', 'area:tsugaike', DAY, '0:00', 999).trips.find((x) => !x.changes && x.legs[0].line?.id === 'T2');
+  assert.deepEqual([t.legs[0].from, fmt(t.dep), t.legs[0].to, fmt(t.arr)], ['happo-bus-terminal', '9:10', 'tsugaike-gondola', '9:30']);
+  assert.deepEqual(t.boards.map(([s, m]) => [s, fmt(m)]), [['happo-gondola', '9:00']]);
+  assert.deepEqual(t.alights.map(([s, m]) => [s, fmt(m)]), [['kanenonaruoka', '9:35']]);
+});
+test('a stop inside the chosen area is reported as overlapping', () => assert.ok(find('area:happo', 'happo-gondola', DAY, '9:00').overlap));
+test('area results respect board-only and drop-off-only stops', () => {
+  for (const a of data.areas) for (const b of data.areas) if (a !== b) for (const t of find(a.id, b.id, DAY, '0:00', 999).trips) {
+    const l = t.legs.filter((x) => x.line);
+    for (const x of l) { assert.notEqual(x.calls[0][2], 'a'); assert.notEqual(x.calls.at(-1)[2], 'b'); }
+    for (const [s, m] of t.boards) assert.ok(l[0].trip.calls.some((c) => c[0] === s && c[1] === m && c[2] !== 'a'));
+    for (const [s, m] of t.alights) assert.ok(l.at(-1).trip.calls.some((c) => c[0] === s && c[1] === m && c[2] !== 'b'));
+  }
+});

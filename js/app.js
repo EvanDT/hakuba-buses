@@ -45,7 +45,7 @@ function setEnds(from, to) { saved.from = from; saved.to = to; state.more = fals
 function planView() {
   const { date, minutes } = clock();
   const end = (label, key) => h('button', { class: 'end', type: 'button', 'data-key': key, onclick: () => openPicker(key) },
-    h('i', {}, label), h('b', { class: saved[key] ? null : 'none' }, saved[key] ? name(saved[key]) : 'Choose a stop'));
+    h('i', {}, label), h('b', { class: saved[key] ? null : 'none' }, saved[key] ? name(saved[key]) : 'Choose a stop or area'));
   const choose = (d, m) => { state.now = false; state.date = d; state.minutes = m; state.more = false; render(); };
   const top = h('header', { class: 'top' },
     h('h1', {}, 'Hakuba Buses', h('small', {}, `Winter ${data.season}`)),
@@ -62,7 +62,7 @@ function planView() {
 
 function results(date, minutes) {
   const { from, to } = saved;
-  if (!from || !to) return h('div', { class: 'empty' }, h('h2', {}, 'Where to?'), h('p', {}, 'Choose two stops to see the next buses.'));
+  if (!from || !to) return h('div', { class: 'empty' }, h('h2', {}, 'Where to?'), h('p', {}, 'Choose two stops or areas to see the next buses.'));
   if (from === to) return h('div', { class: 'empty' }, h('h2', {}, 'Same stop'), h('p', {}, 'Choose a different destination.'));
   const r = plan(data, { from, to, date, minutes, limit: state.more ? 99 : 5 });
   const isFav = saved.favs.some((f) => f.from === from && f.to === to);
@@ -76,6 +76,7 @@ function results(date, minutes) {
   const walk = r.walk ? h('p', { class: 'lastbus' }, h('span', {}, 'On foot'), h('b', {}, `about ${r.walk} min`)) : null;
   const freq = r.frequency.map((f) => h('div', { class: 'trip' }, h('div', { class: 'legs' }, h('div', { class: 'leg' },
     h('h3', {}, badge(f.line), f.line.name), h('p', { class: 'walk' }, `About every ${f.frequency.every} min, ${fmt(f.frequency.a)} to ${fmt(f.frequency.b)}. No fixed times. ${yen(f.line.fare)}.`)))));
+  if (r.overlap) return h('div', { class: 'empty' }, h('h2', {}, 'Already in that area'), h('p', {}, `Choose an exact stop at both ends to travel within the ${name(from.startsWith('area:') ? from : to)}.`));
   if (!r.trips.length) {
     const none = [bar, walk, freq];
     if (!r.frequency.length) none.push(noMore(from, to, date, r));
@@ -110,9 +111,12 @@ function tripCard(t, date, minutes) {
     t.changes ? h('span', {}, `change at ${name(z.from)}`) : h('span', {}, 'direct'),
     w0 ? h('span', {}, `· walk ${w0} min first`) : null, w1 ? h('span', {}, `· then walk ${w1} min`) : null,
     h('span', { class: 'sum' }, [t.approx ? null : span(t.arr - t.dep), fare ? yen(fare) : 'Free'].filter(Boolean).join(' · ')));
-  const legs = h('div', { class: 'legs' }, t.legs.map((l) => (l.line ? legView(l) : h('p', { class: 'walk' }, `Walk about ${l.walk} min to ${name(l.to)}`))));
+  const isArea = (id) => id.startsWith('area:');
+  const where = isArea(saved.from) || isArea(saved.to) ? h('p', { class: 'where' }, h('b', {}, name(t.legs[0].from)), ' → ', h('b', {}, name(t.legs[t.legs.length - 1].to))) : null;
+  const also = (label, list) => (list?.length ? h('p', { class: 'walk' }, `${label} `, list.map(([s, m]) => (m === null ? name(s) : `${name(s)} ${fmt(m)}`)).join(', '), '.') : null);
+  const legs = h('div', { class: 'legs' }, also('You can also board this bus earlier at', t.boards?.filter(([, m]) => m === null || m >= minutes)), also('It then goes on to', t.alights), t.legs.map((l) => (l.line ? legView(l) : h('p', { class: 'walk' }, `Walk about ${l.walk} min to ${name(l.to)}`))));
   return h('details', { class: 'trip', open: state.open.has(key), ontoggle: (e) => { e.target.open ? state.open.add(key) : state.open.delete(key); } },
-    h('summary', {}, times, via, t.breaksRule ? h('p', { class: 'note' }, 'The operators say free resort shuttles are not for transfers. You may be refused.') : null), legs);
+    h('summary', {}, times, where, via, t.breaksRule ? h('p', { class: 'note' }, 'The operators say free resort shuttles are not for transfers. You may be refused.') : null), legs);
 }
 
 function legView(l) {
@@ -128,7 +132,7 @@ const foot = () => h('p', { class: 'foot' }, `Unofficial. Scheduled times, not l
 const fold = (s) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\s\-()&]/g, '');
 function openPicker(key) {
   const list = h('div', { class: 'picklist' });
-  const input = h('input', { type: 'search', placeholder: key === 'from' ? 'Leaving from' : 'Going to', 'aria-label': 'Search stops', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search' });
+  const input = h('input', { type: 'search', placeholder: key === 'from' ? 'From: stop or area' : 'To: stop or area', 'aria-label': 'Search stops', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search' });
   const pick = (id) => {
     saved.recent = [id, ...saved.recent.filter((x) => x !== id)].slice(0, 6);
     picker.close();
@@ -141,7 +145,7 @@ function openPicker(key) {
   const draw = () => {
     const q = fold(input.value);
     if (q) {
-      const hit = data.stops.filter((s) => fold(s.en).includes(q) || fold(s.ja).includes(q)).sort((a, b) => fold(b.en).startsWith(q) - fold(a.en).startsWith(q));
+      const hit = [...data.areas, ...data.stops].filter((s) => fold(s.en).includes(q) || fold(s.ja).includes(q)).sort((a, b) => !!b.stops - !!a.stops || fold(b.en).startsWith(q) - fold(a.en).startsWith(q));
       list.replaceChildren(...(hit.length ? hit.map((s) => opt(s)) : [h('p', { class: 'empty' }, 'No stop with that name.')]));
       return;
     }
@@ -161,7 +165,7 @@ function openPicker(key) {
     }
     const recent = [...new Set([...saved.recent, ...saved.favs.flatMap((f) => [f.from, f.to])])].filter((x) => byId.has(x)).slice(0, 6);
     if (recent.length) parts.push(h('h2', {}, 'Recent and saved'), ...recent.map((x) => opt(byId.get(x))));
-    parts.push(h('h2', {}, 'All stops'), ...data.stops.map((s) => opt(s)));
+    parts.push(h('h2', {}, 'Areas'), ...data.areas.map((s) => opt(s, `${s.stops.length} stops`)), h('h2', {}, 'All stops'), ...data.stops.map((s) => opt(s)));
     list.replaceChildren(...parts);
   };
   input.addEventListener('input', () => { draw(); list.scrollTop = 0; });
@@ -261,7 +265,7 @@ async function offline() {
 
 try {
   data = await (await fetch('data/timetable.json')).json();
-  byId = new Map(data.stops.map((s) => [s.id, s]));
+  byId = new Map([...data.areas, ...data.stops].map((s) => [s.id, s]));
   saved.favs = (Array.isArray(saved.favs) ? saved.favs : []).filter((f) => byId.has(f?.from) && byId.has(f?.to));
   saved.recent = Array.isArray(saved.recent) ? saved.recent : [];
   for (const k of ['from', 'to']) if (!byId.has(saved[k])) saved[k] = null;

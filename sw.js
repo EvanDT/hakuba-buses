@@ -1,5 +1,5 @@
 // VERSION is written by tools/stamp.mjs. A new value makes phones fetch the new files.
-const VERSION = 'c2302af97f';
+const VERSION = '82c08ec0b9';
 const FILES = ['./', 'index.html', 'styles.css', 'js/app.js', 'js/planner.js', 'data/timetable.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const PREFIX = 'hakuba-buses-';
 self.addEventListener('install', (e) => {
