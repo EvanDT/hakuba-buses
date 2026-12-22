@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { plan, nextService, japanNow, fmt } from '../js/planner.js';
+const data = JSON.parse(readFileSync(new URL('../data/timetable.json', import.meta.url)));
+const at = (s) => { const [h, m] = s.split(':'); return h * 60 + +m; };
+const find = (from, to, date, time, limit = 50) => plan(data, { from, to, date, minutes: at(time), limit });
+const has = (r, line, dep, arr) => r.trips.some((t) => t.changes === 0 && t.legs.some((l) => l.line?.id === line && fmt(l.dep) === dep && fmt(l.arr) === arr));
+const first = (r) => { const t = r.trips[0], b = t.legs.filter((l) => l.line); return [b.map((l) => l.line.id).join('+'), fmt(t.dep), fmt(t.arr)]; };
+const lines = (r) => r.trips.flatMap((t) => t.legs.filter((l) => l.line).map((l) => l.line.id));
+
+test('Gondola to Sakka uses H1', () => assert.deepEqual(first(find('happo-gondola', 'happo-sakka', '2027-01-10', '10:00')), ['H1', '10:11', '10:21']));
+test('V2 full service on 23 Dec', () => assert.deepEqual(first(find('tsugaike-gondola', 'happo-nakiyama', '2026-12-23', '7:30')), ['V2', '7:57', '8:25']));
+test('V2 circle trips only on 22 Dec', () => assert.deepEqual(first(find('tsugaike-gondola', 'happo-nakiyama', '2026-12-22', '7:30')), ['V2', '8:27', '9:04']));
+test('V2 star trips only on 24 Mar', () => {
+  assert.ok(has(find('tsugaike-gondola', 'happo-nakiyama', '2027-03-24', '7:00'), 'V2', '9:27', '10:04'));
+  assert.ok(!has(find('tsugaike-gondola', 'happo-nakiyama', '2027-03-24', '7:00'), 'V2', '9:57', '10:34'));
+});
+test('V2 does not run on 27 Mar', () => assert.ok(!lines(find('tsugaike-gondola', 'happo-nakiyama', '2027-03-27', '7:00')).includes('V2')));
+test('northbound 27-1 ends at Iwatake in main season', () => {
+  assert.ok(!has(find('happo-bus-terminal', 'tsugaike-gondola', '2027-01-10', '16:30'), 'V2', '16:48', '17:11'));
+  assert.ok(has(find('happo-bus-terminal', 'tsugaike-gondola', '2026-12-22', '16:30'), 'V2', '16:48', '17:11'));
+});
+test('last night bus to Tsugaike, and none after 21 Feb', () => {
+  assert.deepEqual(first(find('happo-bus-terminal', 'tsugaike-gondola', '2027-01-10', '21:00')), ['KN', '21:30', '21:44']);
+  assert.equal(find('happo-bus-terminal', 'tsugaike-gondola', '2027-02-22', '21:00').trips.length, 0);
+});
+test('T3 Tsugaike to Sakka', () => assert.ok(has(find('tsugaike-gondola', 'happo-sakka', '2027-01-10', '14:30'), 'T3', '14:50', '15:45')));
+test('T2 leaves Tsugaike Gondola at 15:05', () => assert.ok(has(find('tsugaike-gondola', 'happo-gondola', '2027-01-10', '14:30'), 'T2', '15:05', '15:35')));
+test('board-only and drop-off-only stops are respected everywhere', () => {
+  for (const [f, t] of [['happo-sakka', 'happo-bus-terminal'], ['misorano-rotary', 'happo-bus-terminal'], ['happo-bus-terminal', 'echoland-main-street'], ['mount', 'happo-gondola'], ['happo-gondola', 'mount']])
+    for (const tr of find(f, t, '2027-01-10', '0:00').trips) for (const l of tr.legs) if (l.line && l.calls.length) {
+      assert.notEqual(l.calls[0][2], 'a'); assert.notEqual(l.calls.at(-1)[2], 'b');
+    }
+});
+test('connections leave at least 5 minutes and never go back in time', () => {
+  let n = 0;
+  for (const f of ['tsugaike-gondola', 'cortina', 'happo-sakka', 'echoland-spicy']) for (const t of ['goryu-escal-plaza', 'happo-sakka', 'hakuba47', 'jigatake']) {
+    if (f === t) continue;
+    for (const tr of find(f, t, '2027-01-10', '0:00').trips) if (tr.changes) {
+      const b = tr.legs.filter((l) => l.line); n++;
+      assert.ok(b[1].dep - b[0].arr >= 5, `${f} ${t}`);
+    }
+  }
+  assert.ok(n > 0);
+});
+test('changes involving a free shuttle are flagged', () => {
+  for (const t of find('tsugaike-gondola', 'happo-sakka', '2027-01-10', '0:00').trips)
+    assert.equal(t.breaksRule, t.changes > 0 && t.legs.some((l) => l.line?.kind === 'free'));
+});
+test('start-only lines never invent a time', () => {
+  const g = find('jr-kamishiro-station', 'goryu-escal-plaza', '2027-01-10', '7:00').trips;
+  assert.equal(g.length, 3); assert.ok(g.every((t) => t.approx && t.dep === null && t.arr === null));
+});
+test('apres-ski shuttle shows as a frequency', () => {
+  assert.equal(find('happo-bus-terminal', 'echoland-spicy', '2027-01-10', '20:00').frequency.length, 1);
+  assert.equal(find('happo-bus-terminal', 'echoland-spicy', '2027-01-10', '23:30').frequency.length, 0);
+});
+test('last trip and next day', () => {
+  assert.equal(fmt(find('happo-gondola', 'happo-sakka', '2027-01-10', '9:00').last.dep), '16:41');
+  const n = nextService(data, 'happo-gondola', 'happo-sakka', '2027-01-10');
+  assert.equal(n.date, '2027-01-11'); assert.equal(fmt(n.trip.dep), '8:11');
+});
+test('Japan time wherever the phone is', () => assert.deepEqual(japanNow(new Date('2026-12-22T21:05:00Z')), { date: '2026-12-23', minutes: 365 }));
+test('every pair of stops plans without error, quickly', () => {
+  const t0 = performance.now(); let n = 0;
+  for (const a of data.stops) for (const b of data.stops.filter((_, i) => i % 7 === 0)) { plan(data, { from: a.id, to: b.id, date: '2027-01-10', minutes: 480 }); n++; }
+  const per = (performance.now() - t0) / n; console.log(`${per.toFixed(1)} ms per plan`); assert.ok(per < 60);
+});

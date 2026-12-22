@@ -1,0 +1,149 @@
+// Trip search. No page code here, so it can be tested on its own.
+export const MIN_CHANGE = 5; // minutes
+const MAX_WAIT = 90; // longest wait offered at a change
+const UNKNOWN = 30; // sort allowance when no arrival time is published
+
+export const fmt = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+
+export function japanNow(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, minutes: +p.hour * 60 + +p.minute };
+}
+
+export function addDays(date, n) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+const within = (ranges, date) => ranges.some(([a, b]) => date >= a && date <= b);
+export const lineRuns = (line, date) => within(line.dates, date);
+export const tripRuns = (line, trip, date) => lineRuns(line, date) && (!trip.dates || within(trip.dates, date));
+
+/** Every single-bus ride on a date from any of `from` (Map stop -> walk minutes), to any stop. */
+function rides(data, date, from) {
+  const out = [];
+  for (const line of data.lines) {
+    if (!lineRuns(line, date)) continue;
+    if (line.frequency) {
+      const { stops, from: a, to: b, every } = line.frequency;
+      stops.forEach((s, i) => {
+        if (from.has(s)) out.push({ line, from: s, to: stops[1 - i], frequency: { a, b, every }, calls: [] });
+      });
+      continue;
+    }
+    for (const route of line.routes) for (const trip of route.trips) {
+      if (!tripRuns(line, trip, date)) continue;
+      const base = trip.calls.find((c) => c[1] !== null)[1];
+      trip.calls.forEach((c, i) => {
+        if (!from.has(c[0]) || c[2] === 'a') return;
+        const seen = new Set([c[0]]);
+        for (let j = i + 1; j < trip.calls.length; j++) {
+          const e = trip.calls[j];
+          if (e[0] === c[0]) break; // back at the start of a loop
+          if (e[2] === 'b' || seen.has(e[0])) continue;
+          seen.add(e[0]);
+          out.push({ line, route, trip, from: c[0], to: e[0], dep: c[1], arr: e[1], base, calls: trip.calls.slice(i, j + 1) });
+        }
+      });
+    }
+  }
+  return out;
+}
+
+function near(data, stop) {
+  const m = new Map([[stop, 0]]);
+  for (const [a, b, w] of data.walks) {
+    if (a === stop) m.set(b, w);
+    if (b === stop) m.set(a, w);
+  }
+  return m;
+}
+
+const walkLeg = (from, to, minutes) => ({ walk: minutes, from, to });
+
+/** All sensible trips for a whole day, sorted by departure. */
+function dayTrips(data, from, to, date) {
+  const A = near(data, from), B = near(data, to);
+  const first = rides(data, date, A).filter((r) => !(B.has(r.from) && A.has(r.to)));
+  const trips = [];
+  const push = (legs) => {
+    const bus = legs.filter((l) => l.line), a = bus[0], z = bus[bus.length - 1];
+    const w0 = A.get(a.from), w1 = B.get(z.to);
+    const all = [...(w0 ? [walkLeg(from, a.from, w0)] : []), ...legs, ...(w1 ? [walkLeg(z.to, to, w1)] : [])];
+    const dep = a.dep === null ? null : a.dep - w0;
+    const arr = z.arr === null ? null : z.arr + w1;
+    trips.push({
+      legs: all, dep, arr, start: dep ?? a.base,
+      end: arr ?? (z.dep ?? z.base) + UNKNOWN, approx: dep === null || arr === null,
+      changes: bus.length - 1, walk: all.reduce((n, l) => n + (l.walk || 0), 0),
+      breaksRule: bus.length > 1 && bus.some((l) => l.line.kind === 'free'),
+      fare: bus.reduce((n, l) => n + (l.line.fare || 0), 0),
+      passFare: bus.reduce((n, l) => n + (l.line.kind === 'valley' ? 0 : l.line.fare || 0), 0),
+    });
+  };
+  const timed = (r) => !r.frequency && r.dep !== null && r.arr !== null;
+  for (const r of first) if (!r.frequency && B.has(r.to)) push([r]);
+
+  // one change, timed services only
+  const mids = new Map();
+  for (const r of first) if (timed(r) && !B.has(r.to) && !A.has(r.to)) {
+    if (!mids.has(r.to)) mids.set(r.to, []);
+    mids.get(r.to).push(r);
+  }
+  for (const [mid, arrivals] of mids) {
+    const M = near(data, mid);
+    const second = rides(data, date, M).filter((r) => timed(r) && B.has(r.to) && !A.has(r.from));
+    for (const a of arrivals) for (const b of second) {
+      const w = M.get(b.from), gap = b.dep - a.arr - w;
+      if (gap < MIN_CHANGE || gap > MAX_WAIT || (a.trip === b.trip)) continue;
+      push([a, ...(w ? [walkLeg(mid, b.from, w)] : []), b]);
+    }
+  }
+  return prune(trips);
+}
+
+/** Drop trips beaten by one that leaves no earlier, arrives no later and is no more trouble. */
+function prune(trips) {
+  const cost = (t) => t.changes * 100 + (t.breaksRule ? 50 : 0) + t.walk;
+  const sorted = trips.sort((a, b) => a.start - b.start || a.end - b.end || cost(a) - cost(b));
+  return sorted.filter((t, i) => !sorted.some((o, k) => k !== i && !o.approx && !t.approx &&
+    o.start >= t.start && o.end <= t.end && cost(o) <= cost(t) &&
+    (o.start > t.start || o.end < t.end || cost(o) < cost(t) || k < i)));
+}
+
+/** The operator-approved options come first; rule-breaking changes only if they are clearly quicker. */
+function drop(trips) {
+  return trips.filter((t) => !t.breaksRule || !trips.some((o) => !o.breaksRule && !o.approx && o.start >= t.start && o.end <= t.end + 10));
+}
+
+export function plan(data, { from, to, date, minutes = 0, limit = 6 }) {
+  if (!from || !to || from === to) return { trips: [], last: null, frequency: [], walk: null };
+  const all = drop(dayTrips(data, from, to, date));
+  const trips = all.filter((t) => t.start >= minutes).sort((a, b) => a.end - b.end || a.changes - b.changes || b.start - a.start);
+  const A = near(data, from), B = near(data, to);
+  const frequency = rides(data, date, A).filter((r) => r.frequency && B.has(r.to) && minutes <= r.frequency.b);
+  const best = all.filter((t) => !t.approx);
+  const last = best.length ? best.reduce((x, y) => (y.start > x.start ? y : x)) : null;
+  return { trips: trips.slice(0, limit), more: Math.max(0, trips.length - limit), last, frequency, walk: A.get(to) ?? null };
+}
+
+/** First day from `date` onward with any service between the two stops. */
+export function nextService(data, from, to, date, days = 120) {
+  for (let i = 1; i <= days; i++) {
+    const d = addDays(date, i);
+    const r = plan(data, { from, to, date: d, limit: 1 });
+    if (r.trips.length || r.frequency.length) {
+      const firstTrip = plan(data, { from, to, date: d, limit: 99 }).trips.sort((a, b) => a.start - b.start)[0];
+      return { date: d, trip: firstTrip || null };
+    }
+  }
+  return null;
+}
+
+export function distance([a, b], [c, d]) {
+  const r = Math.PI / 180, x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r;
+  return Math.hypot(x, y) * 6371000;
+}

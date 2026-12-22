@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hakuba Buses</title>
+<meta name="description" content="Unofficial trip planner for Hakuba Valley buses, winter 2026-27.">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0b3b47">
+<meta name="apple-mobile-web-app-title" content="Hakuba Buses">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="view" tabindex="-1"><p class="empty">Loading timetable…</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<nav id="tabs" aria-label="Sections">
+  <a href="#plan"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 7.5v5a4 4 0 0 0 4 4h5.5"/></svg>Plan</a>
+  <a href="#lines"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 10h16M10 10v10"/></svg>Timetables</a>
+  <a href="#info"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.6v.2"/></svg>Info</a>
+</nav>
+<dialog id="picker" aria-label="Choose a stop"></dialog>
+<noscript>This page needs JavaScript. See the official timetable at hakubavalley.com.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
