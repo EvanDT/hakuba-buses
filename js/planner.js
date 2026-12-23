@@ -22,6 +22,19 @@ const within = (ranges, date) => ranges.some(([a, b]) => date >= a && date <= b)
 export const lineRuns = (line, date) => within(line.dates, date);
 export const tripRuns = (line, trip, date) => lineRuns(line, date) && (!trip.dates || within(trip.dates, date));
 
+/** Temporary changes in force for a line on a date. */
+export const noticesFor = (data, line, date) => (data.notices ?? []).filter((n) => n.lines.includes(line.id) && date >= n.from && (!n.to || date <= n.to));
+
+/** A trip's stops on a date, with any temporary changes applied. */
+export function callsOn(data, line, trip, date) {
+  let calls = trip.calls;
+  for (const n of noticesFor(data, line, date)) {
+    if (n.skip) calls = calls.filter((c) => c[0] !== n.skip);
+    if (n.swap) calls = calls.map((c) => (c[0] === n.swap[0] ? [n.swap[1], c[1], c[2], 'approximate time'] : c));
+  }
+  return calls;
+}
+
 /** Every single-bus ride on a date from any of `from` (Map stop -> walk minutes), to any stop. */
 function rides(data, date, from) {
   const out = [];
@@ -36,16 +49,17 @@ function rides(data, date, from) {
     }
     for (const route of line.routes) for (const trip of route.trips) {
       if (!tripRuns(line, trip, date)) continue;
+      const stops = callsOn(data, line, trip, date);
       const base = trip.calls.find((c) => c[1] !== null)[1];
-      trip.calls.forEach((c, i) => {
+      stops.forEach((c, i) => {
         if (!from.has(c[0]) || c[2] === 'a') return;
         const seen = new Set([c[0]]);
-        for (let j = i + 1; j < trip.calls.length; j++) {
-          const e = trip.calls[j];
+        for (let j = i + 1; j < stops.length; j++) {
+          const e = stops[j];
           if (e[0] === c[0]) break; // back at the start of a loop
           if (e[2] === 'b' || seen.has(e[0])) continue;
           seen.add(e[0]);
-          out.push({ line, route, trip, from: c[0], to: e[0], dep: c[1], arr: e[1], base, calls: trip.calls.slice(i, j + 1) });
+          out.push({ line, route, trip, from: c[0], to: e[0], dep: c[1], arr: e[1], base, calls: stops.slice(i, j + 1), all: stops });
         }
       });
     }
@@ -133,8 +147,8 @@ function onePerBus(trips) {
 function others(t, A, B) {
   const bus = t.legs.filter((l) => l.line), a = bus[0], z = bus[bus.length - 1];
   const pick = (calls, set, not, skip) => calls.filter((c, i) => set.has(c[0]) && c[2] !== not && c[0] !== skip && calls.findIndex((x) => x[0] === c[0] && x[2] !== not) === i).map((c) => [c[0], c[1]]);
-  if (A) t.boards = pick(a.trip.calls.slice(0, a.trip.calls.indexOf(a.calls[0])), A, 'a', a.from);
-  if (B) t.alights = pick(z.trip.calls.slice(z.trip.calls.indexOf(z.calls[z.calls.length - 1]) + 1), B, 'b', z.to);
+  if (A) t.boards = pick(a.all.slice(0, a.all.indexOf(a.calls[0])), A, 'a', a.from);
+  if (B) t.alights = pick(z.all.slice(z.all.indexOf(z.calls[z.calls.length - 1]) + 1), B, 'b', z.to);
 }
 
 /** Drop trips beaten by one that leaves no earlier, arrives no later and is no more trouble. */

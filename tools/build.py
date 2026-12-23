@@ -228,10 +228,10 @@ for i, nm in (("G1", "Warabidaira"), ("G2", "Misorano & Echoland"), ("G3", "Happ
     line(i, "Goryu from " + nm, "#b3256a", F, "0261-75-2101", [("To Goryu", a), ("From Goryu", b)], startOnly=True)
 line("L1", "Hakuba47 & Goryu Shuttle", "#d0342c", F, "0261-75-3533",
      [("Goryu to Hakuba47", trips("L1N")), ("Hakuba47 to Goryu", trips("L1S"))])
-R_ = D("2026-12-19", "2027-03-22")
+R_ = D("2026-12-24", "2027-03-22")
 line("R1", "Sanosaka & Kashimayari from Misorano", "#3c8a3a", R_, "0261-75-2452", [("To Kashimayari", trips("R1", group=0)), ("From Kashimayari", trips("R1", group=1))])
 line("R2", "Sanosaka & Kashimayari from Warabidaira", "#3c8a3a", R_, "0261-75-2452", [("To Kashimayari", trips("R2", group=0)), ("From Kashimayari", trips("R2", group=1))])
-line("O1", "Jigatake & Kashimayari from Omachi", "#6f7d12", D("2026-12-12", "2027-03-22"), "0261-23-1231",
+line("O1", "Jigatake & Kashimayari from Omachi", "#6f7d12", D("2026-12-24", "2027-03-22"), "0261-23-1231",
      [("Omachi to Kashimayari", trips("O1A")), ("Kashimayari to Omachi", trips("O1B"))])
 G["GO"]["rows"] = [r for r in G["GO"]["rows"] if "-GO" not in r[0]]
 line("GO", "Omachi-Hakuba Gurutto Bus", "#6b7a3a", D("2026-12-26", "2027-02-21"), "0261-22-0190",
@@ -260,12 +260,24 @@ areas = [{"id": "area:" + i, "en": en, "ja": ja, "stops": m.split()} for i, en, 
 for a in areas:
     assert all(s in stops for s in a["stops"]), a
 
+# Temporary changes announced by the operators. Season times above stay as printed.
+# "to": None means until further notice. "skip" removes a stop, "swap" replaces one stop with another.
+# R1, R2 and O1 start dates also follow the Hakuba Valley notice of 23 December, not the PDF.
+NOTICES = [
+ {"lines": ["H3"], "from": "2026-12-23", "to": None, "skip": "happo-sakka", "url": "https://www.happo-one.jp/news/39887/",
+  "text": "As of 23 Dec, H3 is reported not to stop at Sakka because of low snow. Happo-One says it stops at Happo Gondola. No times are published for that stop."},
+ {"lines": ["E1", "E2", "E3"], "from": "2026-12-18", "to": "2026-12-25", "swap": ["happo-nakiyama", "happo-gondola"], "url": "https://www.happo-one.jp/news/40138/",
+  "text": "Until 25 Dec, this bus stops at Happo Gondola instead of Happo Nakiyama. The time shown there is approximate."},
+ {"lines": ["N1"], "from": "2026-12-23", "to": "2026-12-31", "url": "https://www.hakubavalley.com/info_en/7648/",
+  "text": "N1 is planned to start on 26 Dec, but the start may be delayed."},
+]
+
 used = sum(1 for l in lines for r in l["routes"] for t in r["trips"] for c in t["calls"] if c[1] is not None)
 grid = sum(c.count(":") for g in G.values() for _, r in g["rows"] for c in r)
 assert used == grid, ("times lost", used, grid)
-json.dump({"season": "2026-27", "checked": "2026-12-22",
+json.dump({"season": "2026-27", "checked": "2026-12-23",
            "source": "https://www.hakubavalley.com/en/access_en/shuttlebus_en/",
            "pdf": "https://www.hakubavalley.com/cms/wp-content/themes/hv_themes/common/pdf/shuttlebus-guide/26-27_timetable.pdf",
-           "stops": sorted(stops.values(), key=lambda s: s["en"].lower()), "walks": WALKS, "areas": areas, "lines": lines},
+           "stops": sorted(stops.values(), key=lambda s: s["en"].lower()), "walks": WALKS, "areas": areas, "notices": NOTICES, "lines": lines},
           open(sys.argv[3], "w"), ensure_ascii=False, separators=(",", ":"))
 print(len(stops), "stops", len(lines), "lines", used, "times, all accounted for")

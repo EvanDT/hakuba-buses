@@ -32,6 +32,12 @@ for (const l of d.lines) {
   }
 }
 for (const id of Object.keys(EXPECT)) if (!d.lines.some((l) => l.id === id)) errors.push(`missing line ${id}`);
+for (const n of d.notices) {
+  if (!n.lines.every((id) => d.lines.some((l) => l.id === id))) errors.push(`notice: unknown line in ${n.lines}`);
+  for (const s of [n.skip, ...(n.swap || [])]) if (s && !ids.has(s)) errors.push(`notice: unknown stop ${s}`);
+  if (!isDate(n.from) || (n.to && (!isDate(n.to) || n.to < n.from))) errors.push(`notice: bad dates for ${n.lines}`);
+  if (!n.text || !n.url?.startsWith('https://')) errors.push(`notice: text or source missing for ${n.lines}`);
+}
 const inArea = new Set();
 for (const a of d.areas) for (const s of a.stops) {
   if (!ids.has(s)) errors.push(`${a.id}: unknown stop ${s}`);

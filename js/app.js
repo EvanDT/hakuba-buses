@@ -1,4 +1,4 @@
-import { plan, nextService, japanNow, addDays, distance, fmt, lineRuns, tripRuns } from './planner.js';
+import { plan, nextService, japanNow, addDays, distance, fmt, lineRuns, tripRuns, callsOn, noticesFor, members } from './planner.js';
 
 const $ = (s) => document.querySelector(s);
 const view = $('#view'), picker = $('#picker'), toast = $('#toast');
@@ -39,6 +39,8 @@ const clock = () => (state.now ? japanNow() : { date: state.date, minutes: state
 const dateLabel = (d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => new Intl.DateTimeFormat('en-GB', { ...opts, timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`));
 function span(m) { return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; }
 
+const noticeNote = (n) => h('p', { class: 'note' }, `${n.text} `, h('a', { href: n.url, target: '_blank', rel: 'noopener' }, 'Source'));
+
 /* ---------- Plan ---------- */
 function setEnds(from, to) { saved.from = from; saved.to = to; state.more = false; state.open.clear(); save(); render(); }
 
@@ -77,13 +79,16 @@ function results(date, minutes) {
   const freq = r.frequency.map((f) => h('div', { class: 'trip' }, h('div', { class: 'legs' }, h('div', { class: 'leg' },
     h('h3', {}, badge(f.line), f.line.name), h('p', { class: 'walk' }, `About every ${f.frequency.every} min, ${fmt(f.frequency.a)} to ${fmt(f.frequency.b)}. No fixed times. ${yen(f.line.fare)}.`)))));
   if (r.overlap) return h('div', { class: 'empty' }, h('h2', {}, 'Already in that area'), h('p', {}, `Choose an exact stop at both ends to travel within the ${name(from.startsWith('area:') ? from : to)}.`));
+  const ends = [...members(data, from), ...members(data, to)];
+  const left = data.notices.filter((n) => n.skip && ends.includes(n.skip) && date >= n.from && (!n.to || date <= n.to))
+    .map((n) => h('p', { class: 'foot' }, `${n.lines.join(', ')} is left out for ${name(n.skip)} for now. `, h('a', { href: `#line/${n.lines[0]}` }, 'Why?')));
   if (!r.trips.length) {
-    const none = [bar, walk, freq];
+    const none = [bar, left, walk, freq];
     if (!r.frequency.length) none.push(noMore(from, to, date, r));
     return none;
   }
   const last = r.last && r.last.start >= minutes ? h('p', { class: 'lastbus' }, h('span', {}, 'Last trip of the day'), h('b', {}, `${fmt(r.last.dep)} → ${fmt(r.last.arr)}`)) : null;
-  return [bar, walk, freq, r.trips.map((t) => tripCard(t, date, minutes)),
+  return [bar, left, walk, freq, r.trips.map((t) => tripCard(t, date, minutes)),
     r.more ? h('button', { class: 'chip', type: 'button', onclick: () => { state.more = true; render(); } }, `Show ${r.more} more`) : null, last && h('div', { class: 'lastwrap' }, last)];
 }
 
@@ -114,13 +119,13 @@ function tripCard(t, date, minutes) {
   const isArea = (id) => id.startsWith('area:');
   const where = isArea(saved.from) || isArea(saved.to) ? h('p', { class: 'where' }, h('b', {}, name(t.legs[0].from)), ' → ', h('b', {}, name(t.legs[t.legs.length - 1].to))) : null;
   const also = (label, list) => (list?.length ? h('p', { class: 'walk' }, `${label} `, list.map(([s, m]) => (m === null ? name(s) : `${name(s)} ${fmt(m)}`)).join(', '), '.') : null);
-  const legs = h('div', { class: 'legs' }, also('You can also board this bus earlier at', t.boards?.filter(([, m]) => m === null || m >= minutes)), also('It then goes on to', t.alights), t.legs.map((l) => (l.line ? legView(l) : h('p', { class: 'walk' }, `Walk about ${l.walk} min to ${name(l.to)}`))));
+  const legs = h('div', { class: 'legs' }, also('You can also board this bus earlier at', t.boards?.filter(([, m]) => m === null || m >= minutes)), also('It then goes on to', t.alights), t.legs.map((l) => (l.line ? legView(l, date) : h('p', { class: 'walk' }, `Walk about ${l.walk} min to ${name(l.to)}`))));
   return h('details', { class: 'trip', open: state.open.has(key), ontoggle: (e) => { e.target.open ? state.open.add(key) : state.open.delete(key); } },
     h('summary', {}, times, where, via), legs);
 }
 
-function legView(l) {
-  return h('div', { class: 'leg' }, h('h3', {}, badge(l.line), l.line.name),
+function legView(l, date) {
+  return h('div', { class: 'leg' }, h('h3', {}, badge(l.line), l.line.name), noticesFor(data, l.line, date).map(noticeNote),
     h('ul', { class: 'calls', c: l.line.color }, l.calls.map(([s, m, , note]) => h('li', {}, h('time', {}, m === null ? '–' : fmt(m)), h('span', {}, name(s), note ? h('small', {}, note) : null)))),
     l.line.kind === 'free' ? h('p', { class: 'walk' }, 'Free, for travel between the ski resort and where you are staying.') : null,
     h('a', { class: 'tel', href: `tel:${l.line.phone}` }, `Call operator, ${l.line.phone}`));
@@ -204,7 +209,8 @@ function lineView(id) {
   const body = h('div', { class: 'body' }, bar);
   const call = h('p', { class: 'foot' }, h('a', { href: `tel:${l.phone}` }, `Operator: ${l.phone}`));
   if (l.frequency) { body.append(h('p', { class: 'panel' }, lineRuns(l, date) ? `Runs between ${l.frequency.stops.map(name).join(' and ')} about every ${l.frequency.every} minutes, ${fmt(l.frequency.from)} to ${fmt(l.frequency.to)}. There are no fixed times.` : 'Not running on this date.'), call, foot()); return [head, body]; }
-  const route = l.routes[table.route] ?? l.routes[0], trips = route.trips.filter((t) => tripRuns(l, t, date));
+  body.append(...noticesFor(data, l, date).map(noticeNote));
+  const route = l.routes[table.route] ?? l.routes[0], trips = route.trips.filter((t) => tripRuns(l, t, date)).map((t) => ({ ...t, calls: callsOn(data, l, t, date) }));
   if (l.routes.length > 1) body.append(h('div', { class: 'chips' }, l.routes.map((r, i) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(r === route), onclick: () => { table.route = i; render(); } }, r.dir))));
   if (!trips.length) { body.append(h('p', { class: 'empty' }, `Not running on ${dateLabel(date)}.`), call, foot()); return [head, body]; }
   const { order, cells } = rowsFor(trips), today = date === now.date;
@@ -217,7 +223,7 @@ function lineView(id) {
       const c = m.get(k), cls = i === next ? 'next' : today && c?.[1] < now.minutes ? 'past' : null;
       return h('td', { class: cls }, c ? (c[1] === null ? h('i', {}, 'stops') : fmt(c[1])) : '–', c?.[2] ? h('sup', {}, mark[c[2]]) : null);
     })))))),
-  h('p', { class: 'foot' }, [modes && '▲ boarding only. ● getting off only.', l.startOnly && '“stops” means the bus calls there but no time is published.', ...notes].filter(Boolean).join(' ')), call, foot());
+  h('p', { class: 'foot' }, [modes && '▲ boarding only. ● getting off only.', l.startOnly && '“stops” means the bus calls there but no time is published.', ...[...notes].filter((n) => n !== 'approximate time')].filter(Boolean).join(' ')), call, foot());
   return [head, body];
 }
 
