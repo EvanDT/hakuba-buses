@@ -214,7 +214,7 @@ for i, nm, a, b in (("E1", "Iwatake & Happo from Echoland", "Echoland to Iwatake
                     ("E4", "Happo Gondola & Iwatake", "Morning loop", "Afternoon loop")):
     nt = {"courtyard-by-marriott": IW, "hotel-oak-forest": IW} if i == "E2" else None
     line(i, nm, "#2b7f95", T, "0261-72-3280", [(a, trips(i, group=0, notes=nt)), (b, trips(i, group=1, notes=nt))])
-line("N1", "Norikura from Echoland", "#8a4b2a", D("2026-12-26", "2027-02-28"), "0261-82-2821",
+line("N1", "Norikura from Echoland", "#8a4b2a", D("2026-12-27", "2027-02-28"), "0261-82-2821",
      list(zip(("Echoland to Norikura", "Norikura to Echoland"), start_only("N1"))), startOnly=True)
 F = D("2026-12-19", "2027-03-31")
 for i, nm in (("F1", "Misorano"), ("F2", "Misorano & Echoland"), ("F3", "Happo-guchi & Echoland"), ("F4", "Happo"),
@@ -262,20 +262,19 @@ for a in areas:
 
 # Temporary changes announced by the operators. Season times above stay as printed.
 # "to": None means until further notice. "skip" removes a stop, "swap" replaces one stop with another.
-# R1, R2 and O1 start dates also follow the Hakuba Valley notice of 23 December, not the PDF.
+# R1, R2, O1 and N1 start dates also follow the Hakuba Valley notice (as of 26 December), not the PDF.
+# H3: Happo-One dropped the Gondola stop from its 28 December notice and links to the normal timetable, which has Sakka.
 NOTICES = [
- {"lines": ["H3"], "from": "2026-12-23", "to": None, "skip": "happo-sakka", "url": "https://www.happo-one.jp/news/39887/",
+ {"lines": ["H3"], "from": "2026-12-23", "to": "2026-12-27", "skip": "happo-sakka", "url": "https://www.happo-one.jp/news/39887/",
   "text": "As of 23 Dec, H3 is reported not to stop at Sakka because of low snow. Happo-One says it stops at Happo Gondola. No times are published for that stop."},
  {"lines": ["E1", "E2", "E3"], "from": "2026-12-18", "to": "2026-12-25", "swap": ["happo-nakiyama", "happo-gondola"], "url": "https://www.happo-one.jp/news/40138/",
   "text": "Until 25 Dec, this bus stops at Happo Gondola instead of Happo Nakiyama. The time shown there is approximate."},
- {"lines": ["N1"], "from": "2026-12-23", "to": "2026-12-31", "url": "https://www.hakubavalley.com/info_en/7648/",
-  "text": "N1 is planned to start on 26 Dec, but the start may be delayed."},
 ]
 
 used = sum(1 for l in lines for r in l["routes"] for t in r["trips"] for c in t["calls"] if c[1] is not None)
 grid = sum(c.count(":") for g in G.values() for _, r in g["rows"] for c in r)
 assert used == grid, ("times lost", used, grid)
-json.dump({"season": "2026-27", "checked": "2026-12-23",
+json.dump({"season": "2026-27", "checked": "2026-12-28",
            "source": "https://www.hakubavalley.com/en/access_en/shuttlebus_en/",
            "pdf": "https://www.hakubavalley.com/cms/wp-content/themes/hv_themes/common/pdf/shuttlebus-guide/26-27_timetable.pdf",
            "stops": sorted(stops.values(), key=lambda s: s["en"].lower()), "walks": WALKS, "areas": areas, "notices": NOTICES, "lines": lines},
