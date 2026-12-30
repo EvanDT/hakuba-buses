@@ -106,8 +106,8 @@ test('area results respect board-only and drop-off-only stops', () => {
 
 // ---- Temporary notices ----
 const day = (f, t, d) => find(f, t, d, '0:00', 999);
-test('H3 skips Sakka from 23 to 27 Dec, H1 and H2 still go there', () => {
-  for (const d of ['2026-12-23', '2026-12-27']) {
+test('H3 skips Sakka from 23 to 29 Dec, H1 and H2 still go there', () => {
+  for (const d of ['2026-12-23', '2026-12-29']) {
     const uses = (r) => r.trips.some((t) => t.legs.some((l) => l.line?.id === 'H3' && [l.from, l.to].includes('happo-sakka')));
     for (const s of data.stops) if (s.id !== 'happo-sakka') { assert.ok(!uses(day(s.id, 'happo-sakka', d)), s.id); assert.ok(!uses(day('happo-sakka', s.id, d)), s.id); }
     assert.ok(lines(day('happo-bus-terminal', 'happo-sakka', d)).includes('H2'));
@@ -115,8 +115,8 @@ test('H3 skips Sakka from 23 to 27 Dec, H1 and H2 still go there', () => {
   }
   assert.ok(lines(day('happo-bus-terminal', 'happo-nakiyama', DAY)).includes('H3'));
 });
-test('H3 serves Sakka again from 28 Dec, with no warning', () => {
-  for (const d of ['2026-12-28', DAY]) {
+test('H3 serves Sakka again from 30 Dec, with no warning', () => {
+  for (const d of ['2026-12-30', DAY]) {
     for (const [dep, arr] of [['8:20', '8:53'], ['9:10', '9:43'], ['10:00', '10:33'], ['10:50', '11:23'], ['13:34', '14:07']]) assert.ok(has(day('hotel-oak-forest', 'happo-sakka', d), 'H3', dep, arr), dep);
     for (const [dep, arr] of [['13:00', '13:24'], ['14:15', '14:39'], ['15:05', '15:29'], ['15:55', '16:19'], ['16:45', '17:09']]) assert.ok(has(day('happo-sakka', 'la-vigne-hakuba-north-parking', d), 'H3', dep, arr), dep);
     for (const id of ['H3', 'N1']) assert.equal(noticesFor(data, data.lines.find((l) => l.id === id), d).length, 0, id);
@@ -126,10 +126,10 @@ test('N1 starts on 27 Dec', () => {
   assert.ok(!lines(day('happo-bus-terminal', 'norikura', '2026-12-26')).includes('N1'));
   assert.ok(lines(day('happo-bus-terminal', 'norikura', '2026-12-27')).includes('N1'));
 });
-test('E1 stops at the Gondola until 25 Dec, then at Nakiyama', () => {
+test('E1 stops at the Gondola until 29 Dec, then at Nakiyama', () => {
   const e1 = (stop, d) => lines(day('snowlines-lodge', stop, d)).includes('E1') && day('snowlines-lodge', stop, d).trips.some((t) => !t.changes && !t.walk && t.legs[0].line.id === 'E1');
-  assert.deepEqual([e1('happo-gondola', '2026-12-25'), e1('happo-nakiyama', '2026-12-25')], [true, false]);
-  assert.deepEqual([e1('happo-gondola', '2026-12-26'), e1('happo-nakiyama', '2026-12-26')], [false, true]);
+  assert.deepEqual([e1('happo-gondola', '2026-12-29'), e1('happo-nakiyama', '2026-12-29')], [true, false]);
+  assert.deepEqual([e1('happo-gondola', '2026-12-30'), e1('happo-nakiyama', '2026-12-30')], [false, true]);
 });
 test('R1, R2 and O1 start on 24 Dec', () => {
   for (const [f, t, l] of [['misorano-rotary', 'sanosaka', 'R1'], ['hakuba-highland-hotel', 'sanosaka', 'R2'], ['jr-shinano-omachi-station', 'jigatake', 'O1']]) {
