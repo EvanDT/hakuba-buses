@@ -22,6 +22,9 @@ const within = (ranges, date) => ranges.some(([a, b]) => date >= a && date <= b)
 export const lineRuns = (line, date) => within(line.dates, date);
 export const tripRuns = (line, trip, date) => lineRuns(line, date) && (!trip.dates || within(trip.dates, date));
 
+/** What one ride costs. A Hakuba Valley pass covers the Valley Shuttle only. */
+const fareOf = (line, pass) => (pass && line.kind === 'valley' ? 0 : line.fare || 0);
+
 /** Temporary changes in force for a line on a date. */
 export const noticesFor = (data, line, date) => (data.notices ?? []).filter((n) => n.lines.includes(line.id) && date >= n.from && (!n.to || date <= n.to));
 
@@ -84,8 +87,8 @@ function near(data, stop) {
 
 const walkLeg = (from, to, minutes) => ({ walk: minutes, from, to });
 
-/** All sensible trips for a whole day, sorted by departure. */
-function dayTrips(data, from, to, date) {
+/** All sensible trips for a whole day, sorted by departure. `direct` leaves out trips with a change. */
+function dayTrips(data, from, to, date, direct) {
   const A = near(data, from), B = near(data, to);
   const first = rides(data, date, A).filter((r) => !(B.has(r.from) && A.has(r.to)));
   const trips = [];
@@ -100,8 +103,8 @@ function dayTrips(data, from, to, date) {
       end: arr ?? (z.dep ?? z.base) + UNKNOWN, approx: dep === null || arr === null,
       changes: bus.length - 1, walk: all.reduce((n, l) => n + (l.walk || 0), 0),
       breaksRule: bus.length > 1 && bus.some((l) => l.line.kind === 'free'),
-      fare: bus.reduce((n, l) => n + (l.line.fare || 0), 0),
-      passFare: bus.reduce((n, l) => n + (l.line.kind === 'valley' ? 0 : l.line.fare || 0), 0),
+      fare: bus.reduce((n, l) => n + fareOf(l.line, false), 0),
+      passFare: bus.reduce((n, l) => n + fareOf(l.line, true), 0),
     });
   };
   const timed = (r) => !r.frequency && r.dep !== null && r.arr !== null;
@@ -109,7 +112,7 @@ function dayTrips(data, from, to, date) {
 
   // one change, timed services only
   const mids = new Map();
-  for (const r of first) if (timed(r) && !B.has(r.to) && !A.has(r.to)) {
+  if (!direct) for (const r of first) if (timed(r) && !B.has(r.to) && !A.has(r.to)) {
     if (!mids.has(r.to)) mids.set(r.to, []);
     mids.get(r.to).push(r);
   }
@@ -165,11 +168,14 @@ function drop(trips) {
   return trips.filter((t) => !t.breaksRule || !trips.some((o) => !o.breaksRule && !o.approx && o.start >= t.start && o.end <= t.end + 10));
 }
 
-export function plan(data, { from, to, date, minutes = 0, limit = 6 }) {
+/** `only` can hold: direct (no changes), free (nothing to pay) and pass (the rider has a Hakuba Valley pass). */
+export function plan(data, { from, to, date, minutes = 0, limit = 6, only = {} }) {
   if (!from || !to || from === to) return { trips: [], last: null, frequency: [], walk: null };
   const ends = new Set(members(data, from));
   if (members(data, to).some((s) => ends.has(s))) return { trips: [], last: null, frequency: [], walk: null, overlap: true };
-  const all = drop(dayTrips(data, from, to, date));
+  // Paid lines go before the search, not after it: a quicker paid bus would otherwise hide a free one.
+  if (only.free) data = { ...data, lines: data.lines.filter((l) => !fareOf(l, only.pass)) };
+  const all = drop(dayTrips(data, from, to, date, only.direct));
   const trips = all.filter((t) => t.start >= minutes).sort((a, b) => a.end - b.end || a.changes - b.changes || b.start - a.start);
   const A = near(data, from), B = near(data, to);
   const frequency = rides(data, date, A).filter((r) => r.frequency && B.has(r.to) && minutes <= r.frequency.b);
@@ -179,12 +185,16 @@ export function plan(data, { from, to, date, minutes = 0, limit = 6 }) {
 }
 
 /** First day from `date` onward with any service between the two stops. */
-export function nextService(data, from, to, date, days = 120) {
+export function nextService(data, from, to, date, only = {}, days = 120) {
+  // Service only appears on the next day, or on a day when a line, trip or temporary change starts or ends.
+  const starts = new Set([...data.lines.flatMap((l) => [...l.dates, ...l.routes.flatMap((r) => r.trips.flatMap((t) => t.dates ?? []))].map((x) => x[0])),
+    ...(data.notices ?? []).flatMap((n) => [n.from, n.to && addDays(n.to, 1)])]);
   for (let i = 1; i <= days; i++) {
     const d = addDays(date, i);
-    const r = plan(data, { from, to, date: d, limit: 1 });
+    if (i > 1 && !starts.has(d)) continue;
+    const r = plan(data, { from, to, date: d, limit: 1, only });
     if (r.trips.length || r.frequency.length) {
-      const firstTrip = plan(data, { from, to, date: d, limit: 99 }).trips.sort((a, b) => a.start - b.start)[0];
+      const firstTrip = plan(data, { from, to, date: d, limit: 99, only }).trips.sort((a, b) => a.start - b.start)[0];
       return { date: d, trip: firstTrip || null };
     }
   }

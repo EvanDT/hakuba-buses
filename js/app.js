@@ -25,7 +25,7 @@ const SWAP = 'M8 4v15M8 19l-4-4M8 19l4-4M16 20V5M16 5l-4 4M16 5l4 4', STAR = 'M1
 
 // Saved on this phone only.
 const KEY = 'hakuba-buses';
-const saved = { favs: [], recent: [], pass: false, from: null, to: null };
+const saved = { favs: [], recent: [], pass: false, direct: false, free: false, from: null, to: null };
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY)) || {}); } catch { /* private mode or damaged data: start fresh */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* storage unavailable */ } };
 
@@ -44,10 +44,19 @@ const noticeNote = (n) => h('p', { class: 'note' }, `${n.text} `, h('a', { href:
 /* ---------- Plan ---------- */
 function setEnds(from, to) { saved.from = from; saved.to = to; state.more = false; state.open.clear(); save(); render(); }
 
+const only = () => ({ direct: saved.direct, free: saved.free, pass: saved.pass });
+/** "free ", "direct ", "free direct " or "", to go in front of "bus" or "trip". */
+const kind = () => `${saved.free ? 'free ' : ''}${saved.direct ? 'direct ' : ''}`;
+function setOnly(change, focus) {
+  Object.assign(saved, change); state.more = false; save(); render();
+  view.querySelector(`[data-key=${focus}]`)?.focus({ preventScroll: true });
+}
+
 function planView() {
   const { date, minutes } = clock();
   const end = (label, key) => h('button', { class: 'end', type: 'button', 'data-key': key, onclick: () => openPicker(key) },
     h('i', {}, label), h('b', { class: saved[key] ? null : 'none' }, saved[key] ? name(saved[key]) : 'Choose a stop or area'));
+  const toggle = (key, label) => h('button', { type: 'button', 'data-key': key, 'aria-pressed': String(saved[key]), onclick: () => setOnly({ [key]: !saved[key] }, key) }, label);
   const choose = (d, m) => { state.now = false; state.date = d; state.minutes = m; state.more = false; render(); };
   const top = h('header', { class: 'top' },
     h('h1', {}, 'Hakuba Buses', h('small', {}, `Winter ${data.season}`)),
@@ -56,7 +65,8 @@ function planView() {
     h('div', { class: 'when' },
       h('button', { type: 'button', 'aria-pressed': String(state.now), onclick: () => { state.now = true; state.more = false; render(); } }, 'Now'),
       h('input', { type: 'time', 'aria-label': 'Leave at', value: fmt(minutes).padStart(5, '0'), onchange: (e) => { if (e.target.value) { const [a, b] = e.target.value.split(':'); choose(date, +a * 60 + +b); } } }),
-      h('input', { type: 'date', 'aria-label': 'Date', value: date, onchange: (e) => { if (e.target.value) choose(e.target.value, minutes); } })));
+      h('input', { type: 'date', 'aria-label': 'Date', value: date, onchange: (e) => { if (e.target.value) choose(e.target.value, minutes); } })),
+    h('div', { class: 'when only', role: 'group', 'aria-label': 'Show only' }, toggle('direct', 'Direct only'), toggle('free', 'Free only')));
   const favs = saved.favs.length ? h('div', { class: 'chips', 'aria-label': 'Saved trips' }, saved.favs.map((f) =>
     h('button', { class: 'chip', type: 'button', 'aria-pressed': String(f.from === saved.from && f.to === saved.to), onclick: () => setEnds(f.from, f.to) }, `${name(f.from)} → ${name(f.to)}`))) : null;
   return [top, h('div', { class: 'body' }, favs, results(date, minutes), foot())];
@@ -66,7 +76,7 @@ function results(date, minutes) {
   const { from, to } = saved;
   if (!from || !to) return h('div', { class: 'empty' }, h('h2', {}, 'Where to?'), h('p', {}, 'Choose two stops or areas to see the next buses.'));
   if (from === to) return h('div', { class: 'empty' }, h('h2', {}, 'Same stop'), h('p', {}, 'Choose a different destination.'));
-  const r = plan(data, { from, to, date, minutes, limit: state.more ? 99 : 5 });
+  const r = plan(data, { from, to, date, minutes, limit: state.more ? 99 : 5, only: only() });
   const isFav = saved.favs.some((f) => f.from === from && f.to === to);
   const today = japanNow().date === date;
   const bar = h('div', { class: 'bar' },
@@ -82,24 +92,29 @@ function results(date, minutes) {
   const ends = [...members(data, from), ...members(data, to)];
   const left = data.notices.filter((n) => n.skip && ends.includes(n.skip) && date >= n.from && (!n.to || date <= n.to))
     .map((n) => h('p', { class: 'foot' }, `${n.lines.join(', ')} is left out for ${name(n.skip)} for now. `, h('a', { href: `#line/${n.lines[0]}` }, 'Why?')));
+  // With a pass the Valley Shuttle is free, so say why it is missing if the app does not know about one.
+  if (saved.free && !saved.pass && plan(data, { from, to, date, minutes, limit: 99, only: { direct: saved.direct } }).trips.some((t) => t.legs.some((l) => l.line?.kind === 'valley')))
+    left.push(h('p', { class: 'foot' }, 'V1 and V2 are left out because they cost money. ', h('a', { href: '#info' }, 'Have a Valley pass?')));
   if (!r.trips.length) {
     const none = [bar, left, walk, freq];
     if (!r.frequency.length) none.push(noMore(from, to, date, r));
     return none;
   }
-  const last = r.last && r.last.start >= minutes ? h('p', { class: 'lastbus' }, h('span', {}, 'Last trip of the day'), h('b', {}, `${fmt(r.last.dep)} → ${fmt(r.last.arr)}`)) : null;
+  const last = r.last && r.last.start >= minutes ? h('p', { class: 'lastbus' }, h('span', {}, `Last ${kind()}trip of the day`), h('b', {}, `${fmt(r.last.dep)} → ${fmt(r.last.arr)}`)) : null;
   return [bar, left, walk, freq, r.trips.map((t) => tripCard(t, date, minutes)),
     r.more ? h('button', { class: 'chip', type: 'button', onclick: () => { state.more = true; render(); } }, `Show ${r.more} more`) : null, last && h('div', { class: 'lastwrap' }, last)];
 }
 
 function noMore(from, to, date, r) {
-  const n = nextService(data, from, to, date);
-  const text = r.last ? 'No more buses today' : 'No buses on this day';
+  const n = nextService(data, from, to, date, only());
+  const none = `No ${kind()}buses on this day`, text = r.last ? `No more ${kind()}buses today` : none;
+  const all = kind() ? h('button', { class: 'btn', type: 'button', onclick: () => setOnly({ direct: false, free: false }, 'direct') }, 'Show all buses') : null;
+  if (!n && all) return h('div', { class: 'empty' }, h('h2', {}, 'No route found'), h('p', {}, `No ${kind()}bus links these stops.`), all);
   if (!n) return h('div', { class: 'empty' }, h('h2', {}, 'No route found'), h('p', {}, 'No bus links these stops with one change or fewer. Try a nearby stop, or change at Happo Bus Terminal.'));
   const go = () => { state.now = false; state.date = n.date; state.minutes = n.trip ? Math.max(0, n.trip.start - 5) : 960; render(); };
-  return h('div', { class: 'empty' }, h('h2', {}, state.now || r.last ? text : 'No buses on this day'),
+  return h('div', { class: 'empty' }, h('h2', {}, state.now || r.last ? text : none),
     h('p', {}, `Next: ${n.date === addDays(japanNow().date, 1) ? 'tomorrow' : dateLabel(n.date)}${n.trip ? ` at ${fmt(n.trip.start)}` : ''}.`),
-    h('button', { class: 'btn', type: 'button', onclick: go }, 'Show that day'));
+    h('button', { class: 'btn', type: 'button', onclick: go }, 'Show that day'), all && [' ', all]);
 }
 
 function tripCard(t, date, minutes) {
@@ -231,11 +246,11 @@ function lineView(id) {
 function infoView() {
   const link = (href, t) => h('a', { href, rel: 'noopener', target: '_blank' }, t);
   return [h('header', { class: 'head' }, h('h1', {}, 'Info')), h('div', { class: 'plain' },
-    h('section', { class: 'panel' }, h('label', { class: 'toggle' }, 'I have a Hakuba Valley all-mountain pass', h('input', { type: 'checkbox', checked: saved.pass, onchange: (e) => { saved.pass = e.target.checked; save(); } })), h('p', {}, 'Shows V1 and V2 as free. With a day-based lift pass, a bus-only day still uses up one day.')),
+    h('section', { class: 'panel' }, h('label', { class: 'toggle' }, 'I have a Hakuba Valley all-mountain pass', h('input', { type: 'checkbox', checked: saved.pass, onchange: (e) => { saved.pass = e.target.checked; save(); } })), h('p', {}, 'Shows V1 and V2 as free, and keeps them when you choose Free only. With a day-based lift pass, a bus-only day still uses up one day.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Unofficial timetable'), h('p', {}, 'Made from the official 2026-27 PDF. Times are scheduled, not live, and can change without notice. Check the official page before relying on a last bus.'), h('p', {}, link(data.source, 'Official shuttle page')), h('p', {}, link(data.pdf, 'Official timetable PDF'))),
     h('section', { class: 'panel' }, h('h2', {}, 'Free resort shuttles'), h('p', {}, 'Lines H, T, I, E, F, G, L, N, R and O are meant for travel between a ski resort and where you are staying. The operators say transfers are not allowed.')),
     h('section', { class: 'panel' }, h('h2', {}, 'Your privacy'), h('p', {}, 'Saved trips and your location stay on this phone. There is no tracking.'),
-      h('button', { class: 'btn', type: 'button', onclick: () => { Object.assign(saved, { favs: [], recent: [], pass: false, from: null, to: null }); save(); position = null; render(); say('Saved trips cleared'); } }, 'Clear saved trips')),
+      h('button', { class: 'btn', type: 'button', onclick: () => { Object.assign(saved, { favs: [], recent: [], pass: false, direct: false, free: false, from: null, to: null }); save(); position = null; render(); say('Saved trips cleared'); } }, 'Clear saved trips')),
     h('section', { class: 'panel' }, h('h2', {}, 'Credits'), h('p', {}, 'Timetable: Hakuba Valley. Walking times are estimates.'), data.stops.some((s) => s.at) ? h('p', {}, 'Stop locations: ', link('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors'), '.') : null))];
 }
 

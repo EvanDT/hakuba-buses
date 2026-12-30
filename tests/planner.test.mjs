@@ -104,6 +104,36 @@ test('area results respect board-only and drop-off-only stops', () => {
   }
 });
 
+// ---- Direct only, free only ----
+const some = (from, to, only) => plan(data, { from, to, date: DAY, limit: 999, only });
+const PAIRS = [['happo-bus-terminal', 'tsugaike-gondola'], ['area:happo', 'high-village-hakuba'], ['area:echoland', 'area:happo'], ['happo-bus-terminal', 'cortina'], ['hakuba-tokyu-hotel', 'iwatake'], ['happo-bus-terminal', 'echoland-spicy']];
+test('direct only gives exactly the trips without a change', () => {
+  for (const [a, b] of PAIRS) assert.deepEqual(some(a, b, { direct: true }).trips, some(a, b).trips.filter((t) => !t.changes), `${a} ${b}`);
+  assert.ok(some('area:echoland', 'area:happo').trips.some((t) => t.changes) || some('hakuba-tokyu-hotel', 'iwatake').trips.some((t) => t.changes));
+});
+test('free only never costs anything and keeps every free trip', () => {
+  for (const [a, b] of PAIRS) for (const pass of [false, true]) {
+    const cost = (t) => (pass ? t.passFare : t.fare), free = some(a, b, { free: true, pass }), at = (t) => `${t.start} ${t.end} ${t.changes}`;
+    assert.ok(free.trips.every((t) => cost(t) === 0) && free.frequency.length === 0, `${a} ${b}`);
+    const got = new Set(free.trips.map(at));
+    for (const t of some(a, b).trips) if (!cost(t)) assert.ok(got.has(at(t)), `${a} ${b} ${at(t)}`);
+  }
+});
+test('free only finds free trips that a quicker paid bus was hiding', () => {
+  const all = some('area:happo', 'high-village-hakuba').trips.filter((t) => !t.fare), free = some('area:happo', 'high-village-hakuba', { free: true }).trips;
+  assert.ok(free.length > all.length);
+});
+test('a Valley pass makes V2 count as free, the night bus still costs', () => {
+  const ids = (only) => new Set(some('happo-bus-terminal', 'cortina', only).trips.flatMap((t) => t.legs.filter((l) => l.line).map((l) => l.line.id)));
+  assert.ok(!ids({ free: true }).has('V2')); assert.ok(ids({ free: true, pass: true }).has('V2')); assert.ok(!ids({ free: true, pass: true }).has('KN'));
+});
+test('last trip and next day follow the choice', () => {
+  assert.equal(some('happo-bus-terminal', 'cortina', { free: true, direct: true }).last, null);
+  assert.equal(nextService(data, 'happo-bus-terminal', 'cortina', DAY, { free: true, direct: true }), null);
+  assert.equal(nextService(data, 'happo-bus-terminal', 'cortina', DAY, { direct: true }).date, '2027-01-11');
+  assert.equal(nextService(data, 'happo-bus-terminal', 'norikura', '2026-12-20', { free: true, direct: true }).date, '2026-12-27');
+});
+
 // ---- Temporary notices ----
 const day = (f, t, d) => find(f, t, d, '0:00', 999);
 test('H3 skips Sakka from 23 to 29 Dec, H1 and H2 still go there', () => {
